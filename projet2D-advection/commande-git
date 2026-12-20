@@ -1,0 +1,19 @@
+mkdir -p .github/workflows
+# (Enregistrez le contenu YAML ci-dessus dans .github/workflows/ci-cd.yml)
+
+# Ignorer les fichiers compilés et sorties locales dans Git
+cat << 'EOF' > .gitignore
+*.mod
+*.o
+run_2d
+output/
+results/
+__pycache__/
+EOF
+
+git init
+git add .
+git commit -m "Ajout du solveur advection 2D et du pipeline CI/CD"
+git branch -M main
+git remote add origin https://github.com/<votre-utilisateur>/<votre-depot>.git
+git push -u origin main

@@ -1,0 +1,81 @@
+name: Pipeline CI/CD - Simulation Advection 2D
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch: # Permet de lancer le pipeline manuellement depuis GitHub
+
+jobs:
+  build-simulate-visualize:
+    name: Compilation, Simulation & Post-Traitement 2D
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Récupération du code source
+      - name: Checkout du dépôt
+        uses: actions/checkout@v4
+
+      # 2. Installation des dépendances système (Fortran, ParaView, FFmpeg, Python)
+      - name: Installation des outils scientifiques
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gfortran \
+            paraview \
+            ffmpeg \
+            python3-matplotlib \
+            python3-numpy \
+            xvfb
+
+      # 3. Compilation du solveur Fortran 90 avec drapeaux stricts
+      - name: Compilation du solveur Fortran
+        run: |
+          gfortran -O2 -Wall -Wextra -fcheck=all -ffree-line-length-none \
+            parameters.f90 solver_2d.f90 vtk_writer_2d.f90 main_2d.f90 \
+            -o run_2d
+
+      # 4. Exécution de la simulation multi-résolutions
+      - name: Exécution du solveur 2D
+        run: |
+          ./run_2d
+
+      # 5. Test de validation numérique (CI) : vérification du CSV et de la décroissance des erreurs
+      - name: Validation des erreurs de convergence
+        run: |
+          python3 -c "
+          import csv
+          with open('results/convergence_2d.csv') as f:
+              rows = list(csv.DictReader(f))
+          assert len(rows) >= 3, 'Nombre de résolutions insuffisant dans le CSV'
+          l1_errors = [float(r['error_L1']) for r in rows]
+          assert l1_errors[-1] < l1_errors[0], f'Erreur L1 non décroissante : {l1_errors}'
+          print('Test CI validé : convergence vérifiée (L1 initial =', l1_errors[0], '-> L1 final =', l1_errors[-1], ')')
+          "
+
+      # 6. Génération des courbes de convergence
+      - name: Tracé des courbes de convergence (Matplotlib)
+        run: |
+          python3 plot_convergence_2d.py
+
+      # 7. Rendu 3D ParaView en environnement sans écran (xvfb + pvpython)
+      - name: Génération de l'animation ParaView (Headless)
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" pvpython post_processing_2d.py
+
+      # 8. Encodage vidéo universel H.264 / MP4
+      - name: Conversion vidéo AVI vers MP4
+        run: |
+          ffmpeg -y -i output/advection_2d.avi -c:v libx264 -pix_fmt yuv420p output/advection_2d.mp4
+
+      # 9. Déploiement / Archivage des artefacts générés (PNG, CSV, MP4)
+      - name: Upload des résultats et de la vidéo (CD)
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultats-simulation-advection-2d
+          path: |
+            results/convergence_2d.csv
+            results/convergence_2d.png
+            output/advection_2d.mp4
+          retention-days: 30
